@@ -150,7 +150,7 @@ export function buildProductJsonLd(
     sku: lot.slug,
     description: `${lot.grade} ${processLabel.toLowerCase()} Ethiopian coffee from ${lot.woreda}, ${lot.originRegion} (${lot.elevationMinM}-${lot.elevationMaxM} m).${scaSummary}${tastingSummary}`,
     url: lotUrl,
-    image: [`${baseUrl}/images/${lot.imageStem}.webp`, `${baseUrl}/images/${lot.imageStem}.jpg`],
+    image: [`${baseUrl}/images/${lot.imageStem}.webp`],
     category: 'Specialty Coffee',
     brand: {
       '@type': 'Brand',

@@ -36,7 +36,6 @@ export function LotImage({
 
   const webpSm = `/images/${stem}-sm.webp`;
   const webpFull = `/images/${stem}.webp`;
-  const jpgFallback = `/images/${stem}.jpg`;
 
   if (dataSaver) {
     return (
@@ -61,7 +60,7 @@ export function LotImage({
         sizes={sizes ?? '(max-width: 768px) 100vw, 50vw'}
       />
       <img
-        src={jpgFallback}
+        src={webpFull}
         alt={alt}
         width={dims.width}
         height={dims.height}

@@ -36,7 +36,7 @@ export async function generateMetadata({
   const canonicalUrl = `${appUrl}/lots/${encodeURIComponent(lot.slug)}`;
   const title = `${lot.title} (${lot.originRegion})`;
   const description = `${lot.grade} ${lot.process.toLowerCase()} Ethiopian lot from ${lot.woreda}, ${lot.originRegion}. SCA ${formatScoreX100(lot.scaScoreX100)}, FOB ${formatMoneyMinor(lot.fobUsdPerKgMinor, 'USD')}/kg.`;
-  const ogImageUrl = `${appUrl}/images/${lot.imageStem}.jpg`;
+  const ogImageUrl = `${appUrl}/images/${lot.imageStem}.webp`;
 
   return {
     title,
