@@ -1,0 +1,34 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Next.js / builds
+.next/
+out/
+dist/
+build/
+*.tsbuildinfo
+next-env.d.ts
+
+# Local embedded database
+.data/
+
+# Env / secrets
+.env
+.env.*
+!.env.example
+
+# Testing / coverage
+coverage/
+playwright-report/
+test-results/
+
+# Local council artifacts (zero-telemetry local state)
+.council/
+.trail/
+
+# OS / misc
+.DS_Store
+Thumbs.db
+*.log

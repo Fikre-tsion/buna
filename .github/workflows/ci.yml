@@ -1,0 +1,86 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Typecheck, Lint, Test, Build & Security
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CI: 'true'
+      NEXT_TELEMETRY_DISABLED: '1'
+      ENABLE_STRIPE_USD: 'false'
+      AUTO_SEED_DEMO: 'false'
+      AUTO_BOOTSTRAP_DB: 'false'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies (locked)
+        run: npm ci
+
+      - name: Secret hygiene scan
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Fail if any tracked .env file exists (other than .env.example)
+          if git ls-files | grep -E '(^|/)\.env($|\.)' | grep -vE '(^|/)\.env\.example$'; then
+            echo "::error::Committed .env file detected."
+            exit 1
+          fi
+          # Fail on high-confidence live secret patterns in tracked source/config files
+          # (excludes .env.example placeholder lines and lockfile)
+          PATTERN='(sk_live_[A-Za-z0-9]{20,}|pk_live_[A-Za-z0-9]{20,}|whsec_[A-Za-z0-9]{20,}|CHASECK-[A-Za-z0-9]{16,}|-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----|AKIA[0-9A-Z]{16}|ghp_[A-Za-z0-9]{20,}|xoxb-[A-Za-z0-9-]{20,}|glpat-[A-Za-z0-9_-]{20,})'
+          if git grep -nE "$PATTERN" -- ':!package-lock.json' ':!.env.example' ':!.github/workflows/ci.yml'; then
+            echo "::error::Potential hardcoded live secret detected."
+            exit 1
+          fi
+          # Ensure no NEXT_PUBLIC_* variable leaks secrets
+          if git grep -nE 'NEXT_PUBLIC_[A-Z0-9_]*(SECRET|TOKEN|PASSWORD|PRIVATE_KEY|API_KEY|WEBHOOK)' -- 'src/' '.env.example'; then
+            echo "::error::Secret-bearing NEXT_PUBLIC_* variable detected."
+            exit 1
+          fi
+          echo "Secret hygiene scan passed."
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Unit & integration tests
+        run: npm test
+
+      - name: Production build
+        env:
+          NODE_ENV: production
+        run: npm run build
+
+      - name: Production dependency audit (critical gate)
+        run: npm audit --omit=dev --audit-level=critical
+
+      # Non-blocking warning for known zod@3 (GHSA-mrhx-c7xc-m3w5) and
+      # next@15 bundled postcss (GHSA-6g55-p6wh-862q / GHSA-r28c-9q8g-f849)
+      # build-time advisories requiring major upgrades (zod@4 / next@16).
+      - name: Production dependency audit (high advisory warning)
+        continue-on-error: true
+        run: npm audit --omit=dev --audit-level=high

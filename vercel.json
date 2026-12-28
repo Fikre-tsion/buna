@@ -1,0 +1,17 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": {
+    "reorders-daily": {
+      "schedule": "0 6 * * *",
+      "timezone": "UTC",
+      "path": "/api/cron/reorders",
+      "requestMethod": "POST"
+    },
+    "reconcile-15m": {
+      "schedule": "*/15 * * * *",
+      "timezone": "UTC",
+      "path": "/api/cron/reconcile",
+      "requestMethod": "POST"
+    }
+  }
+}
