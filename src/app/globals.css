@@ -1,9 +1,9 @@
 @import "tailwindcss";
 
 @theme inline {
-  --font-display: var(--font-cormorant), var(--font-ethiopic), Georgia, serif;
-  --font-sans: var(--font-jakarta), var(--font-ethiopic), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-ibm-mono), var(--font-ethiopic), ui-monospace, monospace;
+  --font-display: var(--font-cormorant), var(--font-ethiopic, "Noto Sans Ethiopic"), Georgia, serif;
+  --font-sans: var(--font-jakarta), var(--font-ethiopic, "Noto Sans Ethiopic"), ui-sans-serif, system-ui, sans-serif;
+  --font-mono: var(--font-ibm-mono), var(--font-ethiopic, "Noto Sans Ethiopic"), ui-monospace, monospace;
 
   --color-canvas: var(--color-bg-canvas);
   --color-surface: var(--color-bg-surface);

@@ -2,7 +2,6 @@ import type { Metadata, Viewport } from 'next';
 import {
   Cormorant_Garamond,
   IBM_Plex_Mono,
-  Noto_Sans_Ethiopic,
   Plus_Jakarta_Sans,
 } from 'next/font/google';
 import { DataSaverProvider } from '@/components/layout/DataSaverProvider';
@@ -32,13 +31,9 @@ const ibmMono = IBM_Plex_Mono({
   display: 'swap',
 });
 
-const ethiopic = Noto_Sans_Ethiopic({
-  subsets: ['ethiopic'],
-  weight: ['400', '500', '600', '700'],
-  variable: '--font-ethiopic',
-  preload: false,
-  display: 'swap',
-});
+// Noto Sans Ethiopic (~198 KB WOFF2) is intentionally excluded from the English root layout
+// so Addis 3G visitors never download unused Ethiopic glyphs. Mount it in a dedicated
+// `app/am/layout.tsx` segment when Amharic v1.1 routes launch (`:lang(am)` CSS headroom stays ready).
 
 export const metadata: Metadata = {
   title: {
@@ -63,7 +58,7 @@ export default function RootLayout({
   return (
     <html
       lang="en"
-      className={`${cormorant.variable} ${jakarta.variable} ${ibmMono.variable} ${ethiopic.variable}`}
+      className={`${cormorant.variable} ${jakarta.variable} ${ibmMono.variable}`}
     >
       <body className="bg-canvas text-ink font-sans antialiased">
         <a href="#main-content" className="skip-link">
