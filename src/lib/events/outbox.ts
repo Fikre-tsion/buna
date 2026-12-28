@@ -1,9 +1,23 @@
 import { and, eq, lte } from 'drizzle-orm';
 import type { AppDatabase, DbTransaction } from '@/db/client';
-import { outboxEvents } from '@/db/schema';
+import { coffeeLots, organizations, outboxEvents, reorderSchedules } from '@/db/schema';
+import { buildAllReorderMessages } from '@/lib/gtm/reorder-templates';
+import { logStructured } from '@/lib/security/http';
 import { sendPosthogEvent } from './posthog';
 
 export type OutboxTopic = 'posthog.capture' | 'reorder.remind' | 'webhook.alert' | 'recon.mismatch';
+
+export interface ReorderDispatchPayload {
+  scheduleId: string;
+  channel: 'telegram' | 'sms' | 'email';
+  messages: ReturnType<typeof buildAllReorderMessages>;
+}
+
+export interface DrainOutboxOptions {
+  batchSize?: number;
+  appUrl?: string;
+  reorderDispatcher?: (payload: ReorderDispatchPayload) => Promise<void>;
+}
 
 export async function enqueueOutboxEvent(
   db: AppDatabase | DbTransaction,
@@ -28,8 +42,14 @@ export async function enqueueOutboxEvent(
 
 export async function drainOutboxBatch(
   db: AppDatabase,
-  batchSize = 25,
+  batchSizeOrOptions: number | DrainOutboxOptions = 25,
 ): Promise<{ dispatched: number; retried: number; deadLettered: number }> {
+  const opts: DrainOutboxOptions =
+    typeof batchSizeOrOptions === 'number'
+      ? { batchSize: batchSizeOrOptions }
+      : batchSizeOrOptions;
+  const batchSize = opts.batchSize ?? 25;
+  const appUrl = opts.appUrl ?? process.env.NEXT_PUBLIC_APP_URL ?? 'http://localhost:3000';
   const now = new Date();
   const pending = await db
     .select()
@@ -55,6 +75,75 @@ export async function drainOutboxBatch(
             distinctId: payload.distinctId ?? 'anon',
             properties: payload.properties ?? {},
           });
+        }
+      } else if (row.topic === 'reorder.remind') {
+        const payload = row.payload as {
+          scheduleId?: string;
+          lotId?: string;
+          channel?: 'telegram' | 'sms' | 'email';
+          defaultQuantity?: number;
+        };
+        if (payload.scheduleId && payload.lotId) {
+          const [schedule] = await db
+            .select({
+              id: reorderSchedules.id,
+              buyerOrgId: reorderSchedules.buyerOrgId,
+              lotId: reorderSchedules.lotId,
+              cadenceDays: reorderSchedules.cadenceDays,
+              defaultQuantity: reorderSchedules.defaultQuantity,
+              channel: reorderSchedules.channel,
+              active: reorderSchedules.active,
+            })
+            .from(reorderSchedules)
+            .where(eq(reorderSchedules.id, payload.scheduleId))
+            .limit(1);
+
+          if (schedule && schedule.active) {
+            const [lot] = await db
+              .select({
+                slug: coffeeLots.slug,
+                title: coffeeLots.title,
+                stockRoastedKg: coffeeLots.stockRoastedKg,
+                roastedEtbPerKgMinor: coffeeLots.roastedEtbPerKgMinor,
+              })
+              .from(coffeeLots)
+              .where(eq(coffeeLots.id, schedule.lotId))
+              .limit(1);
+            const [buyerOrg] = await db
+              .select({ legalName: organizations.legalName })
+              .from(organizations)
+              .where(eq(organizations.id, schedule.buyerOrgId))
+              .limit(1);
+
+            if (lot && buyerOrg) {
+              const messages = buildAllReorderMessages({
+                cafeName: buyerOrg.legalName,
+                lotSlug: lot.slug,
+                lotTitle: lot.title,
+                defaultQuantityKg: payload.defaultQuantity ?? schedule.defaultQuantity,
+                stockRoastedKg: lot.stockRoastedKg,
+                roastedEtbPerKgMinor: lot.roastedEtbPerKgMinor,
+                appUrl,
+                cadenceDays: schedule.cadenceDays,
+              });
+              const channel = payload.channel ?? schedule.channel;
+              if (opts.reorderDispatcher) {
+                await opts.reorderDispatcher({
+                  scheduleId: schedule.id,
+                  channel,
+                  messages,
+                });
+              } else {
+                // Sandbox/default adapter: redacted structured delivery log (zero PII)
+                logStructured('info', 'reorder_reminder_prepared', {
+                  scheduleId: schedule.id,
+                  channel,
+                  lotSlug: lot.slug,
+                  smsLength: messages.sms.length,
+                });
+              }
+            }
+          }
         }
       }
       await db

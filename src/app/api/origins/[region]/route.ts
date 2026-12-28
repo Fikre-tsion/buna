@@ -16,7 +16,13 @@ export async function GET(
       RATE_LIMITS.publicRead.windowSec,
     );
     const { region } = await context.params;
-    const cleanRegion = decodeURIComponent(region).trim();
+    let decodedRegion: string;
+    try {
+      decodedRegion = decodeURIComponent(region);
+    } catch {
+      throw new AppError('VALIDATION_ERROR', 400, 'Malformed URL encoding in origin region parameter');
+    }
+    const cleanRegion = decodedRegion.trim();
     if (!cleanRegion || cleanRegion.length > 64) {
       throw new AppError('VALIDATION_ERROR', 422, 'Invalid origin region parameter');
     }
