@@ -1,7 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { PGlite } from '@electric-sql/pglite';
-import { drizzle as drizzlePglite } from 'drizzle-orm/pglite';
+import type { PGlite } from '@electric-sql/pglite';
 import { drizzle as drizzleNodePg } from 'drizzle-orm/node-postgres';
 import type { PgDatabase, PgQueryResultHKT } from 'drizzle-orm/pg-core';
 import { Pool } from 'pg';
@@ -42,7 +41,11 @@ function resolveDriver(): { driver: 'pg' | 'pglite'; target: string } {
 }
 
 export async function createMemoryDatabase(): Promise<{ db: AppDatabase; pglite: PGlite }> {
-  const pglite = new PGlite();
+  const [{ PGlite: PGliteCtor }, { drizzle: drizzlePglite }] = await Promise.all([
+    import('@electric-sql/pglite'),
+    import('drizzle-orm/pglite'),
+  ]);
+  const pglite = new PGliteCtor();
   await pglite.exec(BOOTSTRAP_SQL);
   const db = drizzlePglite(pglite, { schema }) as unknown as AppDatabase;
   return { db, pglite };
@@ -76,13 +79,17 @@ async function initGlobalDb(): Promise<AppDatabase> {
     return db;
   }
 
-  // PGlite (local dev or memory)
+  // PGlite (local dev or memory) — dynamically imported so DATABASE_URL=postgres:// never loads WASM
+  const [{ PGlite: PGliteCtor }, { drizzle: drizzlePglite }] = await Promise.all([
+    import('@electric-sql/pglite'),
+    import('drizzle-orm/pglite'),
+  ]);
   let pglite: PGlite;
   if (target === 'memory://') {
-    pglite = new PGlite();
+    pglite = new PGliteCtor();
   } else {
     fs.mkdirSync(target, { recursive: true });
-    pglite = new PGlite(target);
+    pglite = new PGliteCtor(target);
   }
   await pglite.exec(BOOTSTRAP_SQL);
   state.pglite = pglite;
