@@ -1,0 +1,20 @@
+{
+  "version": "7",
+  "dialect": "postgresql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "7",
+      "when": 1798412197574,
+      "tag": "0000_init_kaffaflow",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1798413000000,
+      "tag": "0001_ledger_audit_triggers",
+      "breakpoints": true
+    }
+  ]
+}
