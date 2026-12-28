@@ -1,6 +1,6 @@
 # KaffaFlow — Stage 3 GTM, SEO & Telemetry Playbook
 
-- **Status:** Draft ready for pilot launch (zero invented baselines; live metrics marked `[needs live data]`)
+- **Status:** Draft ready for pilot launch (zero invented baselines. Live metrics marked `[needs live data]`)
 - **Inputs:** [PRD-RFC.md](file:///c:/Users/hp/Desktop/Buna/specs/PRD-RFC.md), [stage1-strategy.md](file:///c:/Users/hp/Desktop/Buna/specs/stage1-strategy.md), [posthog.ts](file:///c:/Users/hp/Desktop/Buna/src/lib/events/posthog.ts), [reorder-templates.ts](file:///c:/Users/hp/Desktop/Buna/src/lib/gtm/reorder-templates.ts)
 
 ---
@@ -9,12 +9,12 @@
 
 ### Strict Client vs. Server Boundary (`F-09`)
 - **`POST /api/events`** accepts **only** `lot_viewed` and `checkout_started` from browsers, rate-limited and origin-checked.
-- Conversion, compliance, and retention events remain **server-emitted** via `outbox_events` (`topic: 'posthog.capture'`), deduplicated by `dedupeKey`.
+- Purchase, EUDR, and reorder events remain **server-emitted** via `outbox_events` (`topic: 'posthog.capture'`), deduplicated by `dedupeKey`.
 - **Zero PII** leaves KaffaFlow for PostHog. `sanitizePosthogProperties` allowlists only `lotSlug`, `originRegion`, `process`, `grade`, `lane`, `currency`, `channel`, `dataSaver`, and `feePayer`. Never send email, phone, TIN, bank references, SWIFT MT103 refs, names, or raw IPs. `distinct_id` is `orgId` server-side or an alphanumeric anonymous token (`<=64` chars) client-side.
 
 | Event Name | Emitter | Status | Code Path / Dedupe Key | Allowed Properties |
 | :--- | :--- | :--- | :--- | :--- |
-| `lot_viewed` | Client beacon (`POST /api/events`) | Live | `src/components/ui/EventBeacon.tsx` on `/lots/[slug]` (random UUID dedupe) | `lotSlug`, `originRegion`, `process`, `grade` |
+| `lot_viewed` | Client event (`POST /api/events`) | Live | `src/components/ui/EventBeacon.tsx` on `/lots/[slug]` (random UUID dedupe) | `lotSlug`, `originRegion`, `process`, `grade` |
 | `checkout_started` | Client (`POST /api/events`) + Server outbox | Live | `src/app/api/orders/route.ts` (`posthog:checkout_started:${order.id}`) | `lane`, `currency`, `feePayer` |
 | `eudr_generated` | Server outbox | Live | `src/app/api/lots/[id]/eudr/route.ts` (`posthog:eudr_generated:${lot.id}:${dayKey}`) | `lotSlug`, `originRegion` |
 | `sample_paid` | Server outbox | Live | `src/lib/domain/webhook-processor.ts` (`posthog:sample_paid:${order.id}`, `B1_SAMPLE_USD` / `B1_EUDR_USD` only) | `lane`, `currency` |
@@ -32,8 +32,8 @@
 - **Lane A Funnel (Addis ETB):** `lot_viewed` -> `checkout_started (lane=A_LOCAL_ETB)` -> `local_order_paid` *(planned)* -> `reorder_sent` -> repeat verified order (`[needs live data]` per-step rates).
 - **Lane B Funnel (Global USD):** `lot_viewed` -> `eudr_generated` -> `checkout_started (lane=B1_SAMPLE_USD | B2_GREEN_LOT)` -> `sample_paid` -> `wire_proof_uploaded` -> `wire_verified_paid` *(planned)* (`[needs live data]` sample-to-container conversion).
 - **Cohort Retention Queries (PostHog / SQL):**
-  - *Addis D30/D60/D90 reorder retention:* Group `buyer_org_id` by first verified `A_LOCAL_ETB` order month; measure share placing another order in days `30–60` and `60–90`.
-  - *Global harvest return:* Group `buyer_org_id` by first `sample_paid` or `B2_GREEN_LOT` order; measure share placing a repeat green-lot wire within 180 days.
+  - *Addis D30/D60/D90 reorder retention:* Group `buyer_org_id` by first verified `A_LOCAL_ETB` order month. Measure share placing another order in days `30–60` and `60–90`.
+  - *Global harvest return:* Group `buyer_org_id` by first `sample_paid` or `B2_GREEN_LOT` order. Measure share placing a repeat green-lot wire within 180 days.
   - *Data-Saver impact:* Segment checkout completion by `dataSaver=true|false` once added to `EventBeacon` checkout views.
 
 ---
@@ -42,17 +42,17 @@
 
 ### Shipped Architecture
 - **Dynamic DB-backed sitemap (`src/app/sitemap.ts`):** Enumerates `/`, `/lots`, `/origins`, `/compliance`, `/roasters`, `/checkout`, every published `/origins/[region]`, and every published `/lots/[slug]`. Falls back to the 6 core static routes if the DB is unreachable during build.
-- **Crawler controls (`src/app/robots.ts`):** Allows `/`, `/lots`, `/origins`, `/compliance`, `/roasters`, `/checkout`; disallows `/api/`, `/orders`, `/login`, `/register`; links `/sitemap.xml`.
+- **Crawler controls (`src/app/robots.ts`):** Allows `/`, `/lots`, `/origins`, `/compliance`, `/roasters`, `/checkout`. Disallows `/api/`, `/orders`, `/login`, `/register`. Links `/sitemap.xml`.
 - **Structured data (`src/lib/seo/schema.ts`):** Uses `safeJsonLdStringify` (escapes `<` as `\u003c` and JS line separators) so DB titles or notes cannot break out of `<script type="application/ld+json">`.
-  - `/lots/[slug]`: `Product` (integer minor-to-decimal `USD` FOB and `ETB` roasted `offers`, `additionalProperty` for SCA score, process, grade, elevation, moisture, screen size, Directive 1106/2025 license, EUDR status) + `BreadcrumbList` + canonical URL + OpenGraph/Twitter tags.
-  - `/origins/[region]`: `CollectionPage` (`ItemList`) + `BreadcrumbList` + conditional `FAQPage` (emitted only when `>=1` published lot exists; derived strictly from DB rows, zero floats).
+  - `/lots/[slug]`: `Product` (integer minor-to-decimal `USD` FOB and `ETB` roasted `offers`, `additionalProperty` for SCA score, process, grade, altitude, moisture, screen size, Directive 1106/2025 license, EUDR status) + `BreadcrumbList` + canonical URL + OpenGraph/Twitter tags.
+  - `/origins/[region]`: `CollectionPage` (`ItemList`) + `BreadcrumbList` + conditional `FAQPage` (emitted only when `>=1` published lot exists, derived strictly from DB rows with zero floats).
 
 ### Scaling Roadmap & Anti-Thin-Content Gate
 | Route Pattern | Unique Data Requirement | Index Rule |
 | :--- | :--- | :--- |
 | `/lots/[slug]` | Live cupping sheet, FOB USD + roasted ETB pricing, Directive 1106/2025 license ID, WGS84 EUDR polygon | Index when `status = 'PUBLISHED'` |
-| `/origins/[region]` | Aggregated elevation range, top SCA score, process mix, FOB range | Index when `>=1` published lot matches |
-| `/origins/[region]/[process]` *(next)* | Process-specific tasting notes, moisture band, and side-by-side lot matrix | Index **only** when `>=2` published lots match; otherwise omit from sitemap and set `noindex, follow` |
+| `/origins/[region]` | Aggregated altitude range, top SCA score, process mix, FOB range | Index when `>=1` published lot matches |
+| `/origins/[region]/[process]` *(next)* | Process-specific tasting notes, moisture band, and side-by-side lot matrix | Index **only** when `>=2` published lots match. Otherwise omit from sitemap and set `noindex, follow` |
 | `/compliance` | Public ledger of active exporter licenses, 2 ha exemptions, and EUDR polygon vertex counts | Always indexed |
 
 Never generate empty keyword permutations or pages for origins with zero lots.
@@ -76,7 +76,7 @@ flowchart LR
 - [ ] Submit `${APP_URL}/sitemap.xml` and confirm status `Success` with zero blocked-URL warnings for `/checkout`.
 - [ ] Run Google Rich Results Test on one `/lots/[slug]` page and one `/origins/[region]` page (`Product`, `BreadcrumbList`, `FAQPage` valid, zero price-format errors).
 - [ ] Inspect Core Web Vitals on mobile / throttled 3G (confirm Data-Saver toggle keeps LCP fast and `/checkout` JS stays `<=120KB` gzip).
-- [ ] For AI-search / answer-engine extraction (AEO/GEO), keep `/lots/[slug]` specs in declarative `<dl>` pairs and plain `FAQPage` answers stating exact elevation, SCA score, process, license number, and FOB range.
+- [ ] For AI-search / answer-engine extraction (AEO/GEO), keep `/lots/[slug]` specs in declarative `<dl>` pairs and plain `FAQPage` answers stating exact altitude, SCA score, process, license number, and FOB range.
 
 ---
 
@@ -86,9 +86,9 @@ flowchart LR
 
 | # | Hypothesis & Arms | Primary Metric | Baseline -> MDE | Sample Size / Feasibility | Guardrails & Stop Condition |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| **1** | **Addis pricing model:** If Addis cafes see predictable fixed cost (`0% + 2,500 ETB/mo` SaaS) instead of `3.5%` per order, active D60 repeat ordering increases because owners avoid fee anxiety on large roasts. | Share of onboarded cafes placing `>=2` verified Lane A orders within 60 days | `25%` `[needs live data]` -> `40%` (`+15 pp` abs) | **`~149` cafes/arm** (`298` total). **Pilot reality:** `35–50` cafes is underpowered for `p < 0.05`. Run as a matched-volume cohort test for 60 days paired with exit interviews, not a claim of statistical significance. | Gross margin per cafe must remain `>=50%` on Telebirr rail; stop/revert if monthly churn exceeds `20%` or support tickets spike on billing clarity. |
-| **2** | **Sample box CTA framing:** Changing secondary CTA on `/lots/[slug]` from `$150 Sample Box` to `Order $150 Sample + Lab Sheet` raises sample checkout intent by naming the compliance deliverable upfront. | `checkout_started (lane=B1_SAMPLE_USD)` divided by unique `lot_viewed` sessions | `4.0%` `[needs live data]` -> `6.0%` (`+2.0 pp` abs / `+50%` rel) | **`~1,858` sessions/arm** (`3,716` total). Pre-Q1 (`ENABLE_STRIPE_USD=false`) this tracks intent clicks only; re-run post-Q1 on `sample_paid`. | Do not increase bounce rate or checkout drop-off; abort immediately on SRM (`p < 0.001`), error rate `>1%`, or confusion tickets over DHL shipping cost. |
-| **3** | **Chapa fee pass-through framing:** Showing a direct rail savings line (`Telebirr / Bank: 0–0.8% fee vs Chapa: 2.5% buyer gross-up`) shifts Lane A orders off Chapa without reducing total completed orders. | Share of Lane A checkouts choosing `telebirr` or `bank_wire` | `40%` `[needs live data]` -> `55%` (`+15 pp` abs) | **`~170` checkouts/arm** (`340` total). Reachable over ~8–12 weeks once `>=35` active Addis cafes reorder biweekly. | Overall Lane A completion rate must not fall `>3 pp`; `/checkout` JS budget stays `<=120KB` gzip. Stop at 170/arm, 4-week checkpoint review, or any webhook mismatch `>=1`. |
+| **1** | **Addis pricing model:** If Addis cafes see predictable fixed cost (`0% + 2,500 ETB/mo` SaaS) instead of `3.5%` per order, active D60 repeat ordering increases because owners avoid fee anxiety on large roasts. | Share of onboarded cafes placing `>=2` verified Lane A orders within 60 days | `25%` `[needs live data]` -> `40%` (`+15 pp` abs) | **`~149` cafes/arm** (`298` total). **Pilot reality:** `35–50` cafes is underpowered for `p < 0.05`. Run as a matched-volume cohort test for 60 days paired with exit interviews, not a claim of statistical significance. | Gross margin per cafe must remain `>=50%` on Telebirr rail. Stop/revert if monthly churn exceeds `20%` or support tickets spike on billing clarity. |
+| **2** | **Sample box CTA framing:** Changing secondary CTA on `/lots/[slug]` from `$150 Sample Box` to `Order $150 Sample + Lab Sheet` raises sample checkout intent by naming the compliance deliverable upfront. | `checkout_started (lane=B1_SAMPLE_USD)` divided by unique `lot_viewed` sessions | `4.0%` `[needs live data]` -> `6.0%` (`+2.0 pp` abs / `+50%` rel) | **`~1,858` sessions/arm** (`3,716` total). Pre-Q1 (`ENABLE_STRIPE_USD=false`) this tracks intent clicks only. Re-run post-Q1 on `sample_paid`. | Do not increase bounce rate or checkout drop-off. Abort immediately on SRM (`p < 0.001`), error rate `>1%`, or confusion tickets over DHL shipping cost. |
+| **3** | **Chapa fee pass-through framing:** Showing a direct rail savings line (`Telebirr / Bank: 0–0.8% fee vs Chapa: 2.5% buyer gross-up`) shifts Lane A orders off Chapa without reducing total completed orders. | Share of Lane A checkouts choosing `telebirr` or `bank_wire` | `40%` `[needs live data]` -> `55%` (`+15 pp` abs) | **`~170` checkouts/arm** (`340` total). Reachable over ~8–12 weeks once `>=35` active Addis cafes reorder biweekly. | Overall Lane A completion rate must not fall `>3 pp`. Keep `/checkout` JS budget `<=120KB` gzip. Stop at 170/arm, 4-week checkpoint review, or any webhook mismatch `>=1`. |
 
 ---
 
@@ -100,7 +100,7 @@ flowchart LR
    - This directly counters off-platform leakage (Stage 1 model showed Year-1-only leakage drops LTV:CAC from `6.2x` to `2.1x`).
 2. **Addis Cafe Reorder Streak Credit:**
    - Propose rewarding `[needs finance sign-off: 4]` consecutive verified on-time reorders via `reorder_schedules` with a fixed ETB credit (`[needs margin sign-off: 500 ETB]` toward the next SaaS invoice or waived local delivery batch fee).
-   - Credit posts **only after** `verified_paid` settlement clears; cancelled or refunded orders reset the streak.
+   - Credit posts **only after** `verified_paid` settlement clears. Cancelled or refunded orders reset the streak.
 3. **Attribution without PII:**
    - Capture optional `?ref=<orgSlug>` server-side into organization onboarding metadata/audit logs during `/register`. Do not send raw referral emails or contact strings to PostHog.
 
@@ -110,7 +110,7 @@ flowchart LR
 
 `src/app/api/cron/reorders/route.ts` already enqueues `topic: 'reorder.remind'` into `outbox_events` with `dedupeKey = reorder:${s.id}:${dayKey}`.
 
-When wiring live Telegram/SMS/Email providers inside `drainOutboxBatch` (`src/lib/events/outbox.ts`):
+`drainOutboxBatch` (`src/lib/events/outbox.ts`) now calls `buildAllReorderMessages` for `topic: 'reorder.remind'` (with an optional `reorderDispatcher` hook for live provider adapters):
 1. Query `coffeeLots` (`slug`, `title`, `stockRoastedKg`, `roastedEtbPerKgMinor`) and buyer `organizations` (`legalName`) for `payload.lotId` and the schedule's `buyerOrgId`.
 2. Call `buildAllReorderMessages` (or the matching channel builder) from `src/lib/gtm/reorder-templates.ts`.
 3. Enforce channel invariants before provider dispatch:
@@ -132,7 +132,7 @@ When wiring live Telegram/SMS/Email providers inside `drainOutboxBatch` (`src/li
 ### Churn & Retention Triggers
 | Signal | Automated / Ops Trigger | Channel |
 | :--- | :--- | :--- |
-| Cafe passes `nextDueAt + 5d` without order | Send honest stock-aware reminder via `reorder-templates.ts`; flag account rep at `+10d` | Telegram / SMS -> human call |
+| Cafe passes `nextDueAt + 5d` without order | Send honest stock-aware reminder via `reorder-templates.ts`. Flag account rep at `+10d` | Telegram / SMS -> human call |
 | Inbound `STOP` reply | Immediately deactivate `reorder_schedules.active = false` + log `auditLogs` | Automated |
 | `sample_paid` with no `B2_GREEN_LOT` checkout after 14d post-delivery | Send cupping sheet PDF + EUDR JSON link + Wire/CAD NBE `50/50` settlement FAQ | Email |
 | `exporter_licenses.expiresAt < 30d` | Alert exporter + ops to renew Directive 1106/2025 cert before automatic `422` publish block | Email + ops alert |
